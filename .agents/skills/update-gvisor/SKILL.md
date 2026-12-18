@@ -76,6 +76,6 @@ go mod vendor
 make cross
 ```
 
-If the `go` or `toolchain` line in `go.mod` changed without the user's approval, stop and ask. If a new minimum Go version was approved, drop the older versions from the `go-version` matrix in `.github/workflows/go.yml`.
+If the `go` or `toolchain` line in `go.mod` changed without the user's approval, stop and ask. If a new minimum Go version was approved, drop the older versions from the `go-version` matrix in `.github/workflows/go.yml`. Also update the `upload-artifact` step's `if: matrix.go-version == '…'` condition in that file to a version still in the matrix, otherwise CI silently stops uploading the binaries.
 
 In the commit message, give the old and new pseudo-versions, any `go` directive change and the main changelog items.
