@@ -67,9 +67,10 @@ var _ = ginkgo.BeforeSuite(func() {
 	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
 	fcosImage, err := downloader.DownloadImageFromURL("https://download.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/Fedora-Cloud-Base-Azure-43-1.6.x86_64.vhdfixed.xz")
 	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
-	if strings.HasSuffix(fcosImage, ".vhdfixed") {
+	newFcosImage, hasSuffix := strings.CutSuffix(fcosImage, ".vhdfixed")
+	if hasSuffix {
 		// Rename the fcosImage file to have '.vhd' extension
-		newFcosImage := strings.TrimSuffix(fcosImage, ".vhdfixed") + ".vhd"
+		newFcosImage += ".vhd"
 		err = os.Rename(fcosImage, newFcosImage)
 		gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
 		fcosImage = newFcosImage
