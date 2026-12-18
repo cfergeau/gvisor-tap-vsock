@@ -8,152 +8,74 @@ description: >-
   master commits they merge lack the generated Go files and do not build.
 ---
 
-# Update gvisor.dev/gvisor (go branch only)
+# Update gvisor.dev/gvisor
 
-## Why the `go` branch
+## Which commits can be pinned
 
-Upstream is [google/gvisor](https://github.com/google/gvisor). **`main` and `release-*` tags are not valid targets for `go get` in this project**: they assume Bazel and omit or mismatch Go-generated artifacts, which breaks builds (see `doc/MAINTAINERS.md` and [Using go get](https://github.com/google/gvisor?tab=readme-ov-file#using-go-get)).
+Only commits on the first-parent mainline of upstream's [`go`](https://github.com/google/gvisor/tree/go) branch, i.e. the `Merge release-… (automated)` commits. Each one merges a `master` commit and adds the generated Go files (`*_state_autogen.go`, `*_list.go`, …) on top. Everything else fails to build (see `doc/MAINTAINERS.md`):
 
-**Always pin to a full commit hash on the [`go`](https://github.com/google/gvisor/tree/go) branch** (e.g. `go get gvisor.dev/gvisor@<40-char-sha>`). Do not use `master`/`main` or release tags for the module version.
+- `master` commits, including those reachable from `go` through the merges (so `git branch --contains` is not a valid check);
+- `release-*` tags;
+- `@latest`: gvisor has no semver tags, so it resolves to `master` HEAD.
 
-## Prerequisites in this repo
+Always `go get` a full 40-character SHA.
 
-- Current requirement lives in `go.mod` under `gvisor.dev/gvisor` (pseudo-version like `v0.0.0-20251220000015-517913d17844`).
-- Dependencies are **vendored**: after changing the module version, run `go mod vendor` (and keep `vendor/` + `go.sum` consistent).
-- Validate with `go build ./...` and project tests as appropriate.
+## Step 1 — Clone the `go` branch
 
-## Step 1 — Record the current revision
-
-1. Read the `gvisor.dev/gvisor` line in `go.mod`.
-2. The **pseudo-version** ends with `-<12+ hex commit prefix>` (e.g. `517913d17844`). That is the **current upstream commit** (abbreviated). Resolve to a full 40-character hash when comparing logs (e.g. `git rev-parse <prefix>` in a gvisor checkout, or use the hash GitHub shows for that commit).
-
-Optional: `go list -m -json gvisor.dev/gvisor` confirms the resolved version in the module cache.
-
-## Step 2 — Fetch history on the `go` branch only
-
-Use a local clone of `https://github.com/google/gvisor` **checked out at `origin/go`**. Use a **blobless** clone (`--filter=blob:none`), **not** a shallow one (`--depth`): the steps below resolve the current commit from its abbreviated hash, walk the `go.mod` history and run `git merge-base`, which all need the full commit graph. A shallow clone makes them fail or silently return nothing.
-
-Suggested commands:
+Use a blobless clone, not a shallow one: the scripts below need the full commit graph.
 
 ```bash
 git clone --filter=blob:none -b go https://github.com/google/gvisor.git /tmp/gvisor-go
-cd /tmp/gvisor-go
-git fetch origin go
-CURRENT_FULL=$(git rev-parse <current-commit-prefix-from-go.mod>)
+CURRENT_FULL=$(git -C /tmp/gvisor-go rev-parse <commit-suffix-of-the-gvisor-pseudo-version-in-go.mod>)
 ```
 
-## Step 3 — Build several candidate commits (user choice)
+## Step 2 — Propose candidates
 
-Do **not** default to a single “latest” without context. Propose **at least 3 distinct options**, all taken from the `go` first-parent mainline (see below), for example:
+Propose at least 3 distinct mainline commits and let the user choose; don't default to the tip:
 
-| Option | Role | How to pick |
-|--------|------|-------------|
-| **A** | Conservative | An older mainline merge closer to our current commit (smallest useful delta), e.g. a few weeks behind the tip, or one with a clean CI story if known |
-| **B** | Middle | A mainline merge roughly halfway between our current commit and the tip |
-| **C** | Aggressive | `origin/go` **HEAD** (newest) |
+| Option | How to pick |
+|--------|-------------|
+| A — Conservative | An older mainline merge close to our current commit |
+| B — Middle | A mainline merge roughly halfway to the tip |
+| C — Aggressive | `origin/go` HEAD |
 
-Each option must be a **different** SHA. If there are fewer than 3 mainline merges between our current commit and the tip, present the ones that exist and say so.
+If there are fewer than 3 mainline merges after our current commit, present the ones that exist. For each candidate, give the full SHA, date, subject, its `go` directive and a short rationale.
 
-For each candidate, record:
-
-- Full **40-character** SHA (what `go get` should use).
-- **Commit date** (author or committer, be consistent).
-- **One-line** subject from `git log -1 --format=%s`.
-- **`go` directive** from the candidate’s `go.mod`, and whether it is newer than ours (see below).
-- Short **rationale** (e.g. “newest on go”, “includes tcpip fix for …”, “smaller delta from current”).
-
-### Check the `go` directive of each candidate (required)
-
-`go get` raises the `go` directive in our `go.mod` to the highest one required by any dependency. If a candidate’s `go.mod` requires a newer Go than ours (even a patch bump, e.g. `1.25.0` → `1.25.5`), bumping gvisor **silently raises the minimum Go version of this project**, which drops support for the Go versions tested in CI (`go-version` matrix in `.github/workflows/go.yml`).
-
-1. Compare our directive with each candidate’s:
-
-   ```bash
-   grep -E '^(go|toolchain) ' go.mod                                   # ours
-   git -C /tmp/gvisor-go show <CANDIDATE_FULL>:go.mod | grep -E '^(go|toolchain) '
-   ```
-
-2. **If any candidate requires a newer Go**, flag it in the candidate table and **ask the user** whether raising the minimum Go version is acceptable. Do not proceed with such a candidate without explicit approval.
-
-3. Also offer the **newest commit on `go` that does not raise our `go` directive**, as an extra candidate. Run this from the repository root; it prints the SHA, or exits with an error if none is found:
-
-   ```bash
-   .agents/skills/update-gvisor/scripts/newest-compatible-pin.sh /tmp/gvisor-go
-   ```
-
-   This commit can be much older than the tip; show its date and the changelog it **misses** compared with the tip (`git log --oneline --no-merges <COMPAT>..origin/go`), so the user can weigh staying on the current Go version against the fixes they would forgo.
-
-### Only pin first-parent merge commits of `go` (required)
-
-The `go` branch mainline (`git log --first-parent origin/go`) consists **only** of `Merge release-… (automated)` commits. Each one merges a commit from `master` (its second parent) and adds the **generated Go files** (`*_state_autogen.go`, `*_abi_autogen_unsafe.go`, `*_list.go`, etc.) on top.
-
-The `master` commits reachable from `origin/go` through those merges contain **no generated files at all**. Pinning one of them fails to build (e.g. `undefined: MaskOf64`, `undefined: waiterList`, see `doc/MAINTAINERS.md`), no matter which files the commit itself touches. This includes commits that only change Bazel files, docs or tests. `git branch --contains` is therefore **not** a valid check.
-
-Run **each** candidate SHA through this script before presenting it. This includes any `master` commit picked for a specific change (e.g. a tcpip fix found in the changelog):
+Run every candidate through this script, including any `master` commit picked for a specific fix. It prints the SHA to pin: the commit itself if it is on the mainline, otherwise the first mainline merge that includes it. Say so when the two differ.
 
 ```bash
 .agents/skills/update-gvisor/scripts/pin-for-commit.sh /tmp/gvisor-go <COMMIT>
 ```
 
-It prints the SHA to pin: the commit itself if it is on the first-parent mainline, otherwise the first mainline merge that includes it.
+### Go version
 
-**Call this out explicitly** in the candidate table when the “interesting” commit and the **pin SHA** differ (e.g. “Fix described in `abc1234`; use `def5678` (`Merge release-… (automated)`) for `go get`.”).
+`go get` raises our `go` directive to gvisor's, which drops support for the older Go versions in the CI matrix (`.github/workflows/go.yml`). Flag every candidate whose `go` directive is newer than ours, and get the user's explicit approval before using one.
 
-## Step 4 — Changelog from the current version (required)
-
-Between **`CURRENT_FULL`** and each candidate **`CANDIDATE_FULL`**, generate a reviewable delta:
+Also offer the newest commit that keeps our `go` directive, with the changelog it misses compared with the tip:
 
 ```bash
-git log --oneline --no-decorate --no-merges CURRENT_FULL..CANDIDATE_FULL
+.agents/skills/update-gvisor/scripts/newest-compatible-pin.sh /tmp/gvisor-go
 ```
 
-`--no-merges` skips the `Merge release-… (automated)` commits, which only add generated files and whose subjects say nothing about the change; without it the log is interleaved with roughly one such entry per `master` commit.
+## Step 3 — Changelog
 
-Enhance the summary for maintainers:
-
-1. **High-level overview** (a short paragraph): themes of changes (e.g. TCP/IP stack, buffer pooling, locking, IPv4/IPv6, gonet adapters).
-2. **Notable commits**: cherry-pick 5–15 bullets from the log—prefer subjects touching `pkg/tcpip/`, `pkg/buffer/`, `pkg/sync/`, `pkg/waiter/`, `pkg/atomicbitops/`, or other paths this repo vendors (see `vendor/modules.txt` / `vendor/gvisor.dev/gvisor/`).
-3. **Risk callouts**: large refactors, API renames, behavior changes in stack/endpoints, anything that might force code changes outside `vendor/`.
-
-If the range is huge, **narrow** with path filters, e.g.:
+For each candidate, summarize the delta from our current commit, focusing on the packages we vendor (`vendor/modules.txt`) and on API changes that would need code changes outside `vendor/`:
 
 ```bash
 git log --oneline --no-merges CURRENT_FULL..CANDIDATE_FULL -- pkg/tcpip pkg/buffer pkg/waiter pkg/sync pkg/atomicbitops
 ```
 
-Present the changelog **per candidate** (or one shared log if options are nested) so the user can choose knowingly.
+`--no-merges` drops the automated merges, whose subjects carry no information.
 
-## Step 5 — After the user selects a commit
+## Step 4 — Apply the selected commit
 
-1. Run:
+```bash
+go get gvisor.dev/gvisor@<FULL_40_CHAR_SHA>
+go mod tidy
+go mod vendor
+make cross
+```
 
-   ```bash
-   go get gvisor.dev/gvisor@<FULL_40_CHAR_SHA>
-   go mod tidy
-   go mod vendor
-   ```
+If the `go` or `toolchain` line in `go.mod` changed without the user's approval, stop and ask. If a new minimum Go version was approved, drop the older versions from the `go-version` matrix in `.github/workflows/go.yml`.
 
-   Then check `git diff go.mod` for changes to the `go` or `toolchain` lines. If either changed and the user has not already approved it, **stop and ask** before continuing. If a newer minimum Go version is approved, update the `go-version` matrix in `.github/workflows/go.yml` so CI no longer tests Go versions below the new minimum.
-
-2. Build and test:
-
-   ```bash
-   make cross
-   ```
-
-   Run targeted tests if the bump touches networking behavior (project’s `test/`, CI scripts, etc.).
-
-3. Summarize the PR/commit for humans: old pseudo-version → new, full SHA, any `go` directive change, and 2–3 bullets from the changelog.
-
-## Anti-patterns
-
-- Using **`main`**, **`master`**, or **`release-*` tags** as the module version for this project.
-- Running **`go get gvisor.dev/gvisor@latest`**. It is **always invalid**: gvisor has no semver tags, so it resolves to `master` HEAD, which lacks the generated Go files even though it is reachable from `go`. Always pass a full SHA from the `go` first-parent mainline.
-- Proposing **`go get` SHAs** that are reachable from `go` but are **not** on its first-parent mainline (i.e. `master` commits rather than `Merge release-… (automated)` commits); they lack all generated Go files.
-- Vendoring updates without **`go mod tidy`** when imports or indirect deps shift.
-- Letting a gvisor bump **silently raise the `go` directive** in `go.mod` without asking the user and without offering a candidate that keeps the current Go version.
-
-## Reference
-
-- Maintainer notes: `doc/MAINTAINERS.md` (“Updating the gvisor.dev/gvisor go module”).
-- Upstream README: [Using go get](https://github.com/google/gvisor?tab=readme-ov-file#using-go-get).
+In the commit message, give the old and new pseudo-versions, any `go` directive change and the main changelog items.
