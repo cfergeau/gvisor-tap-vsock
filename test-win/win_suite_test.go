@@ -65,7 +65,7 @@ var _ = ginkgo.BeforeSuite(func() {
 	gomega.Expect(os.MkdirAll(filepath.Join(tmpDir, "disks"), os.ModePerm)).Should(gomega.Succeed())
 	downloader, err := e2e_utils.NewFcosDownloader(filepath.Join(tmpDir, "disks"))
 	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
-	fcosImage, err := downloader.DownloadImageFromURL("https://download.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/Fedora-Cloud-Base-Azure-43-1.6.x86_64.vhdfixed.xz")
+	fcosImage, err := downloader.DownloadImageFromURL("https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Azure-45-1.4.x86_64.vhdfixed.xz")
 	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
 	newFcosImage, hasSuffix := strings.CutSuffix(fcosImage, ".vhdfixed")
 	if hasSuffix {
