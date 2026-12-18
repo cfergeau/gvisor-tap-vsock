@@ -95,11 +95,8 @@ var _ = ginkgo.BeforeSuite(func() {
 	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
 
 	// // Gen 2 VMs require .vhdx; convert .vhd to .vhdx if needed and use that path for CreateVM and cleanup.
-	diskPathForVM := fcosImage
-	if strings.ToLower(filepath.Ext(fcosImage)) == ".vhd" {
-		diskPathForVM, err = VHDPathForGen2(fcosImage)
-		gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
-	}
+	diskPathForVM, err := VHDPathForGen2(fcosImage, ginkgo.GinkgoT().TempDir())
+	gomega.Expect(err).ShouldNot(gomega.HaveOccurred())
 
 	vmDiskPath = diskPathForVM
 	err = CreateVM(vmName, diskPathForVM, ignitionIsoFile, 4096, 4)

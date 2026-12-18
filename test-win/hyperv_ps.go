@@ -96,15 +96,18 @@ func VMExists(name string) (bool, error) {
 }
 
 // VHDPathForGen2 returns the disk path to use for a Generation 2 VM. Generation 2 only supports
-// .vhdx format; if vhdPath has a .vhd extension it is converted to .vhdx (same directory, same
+// .vhdx format; if vhdPath has a .vhd extension it is converted to .vhdx (in destDir, same
 // base name) and the new path is returned. Caller should use the returned path for CreateVM and
 // for cleanup (e.g. vmDiskPath) so the converted file is removed after tests.
-func VHDPathForGen2(vhdPath string) (string, error) {
+// Convert-VHD fails when the destination file already exists, so destDir should be a fresh
+// directory to avoid collisions with files left over from interrupted runs.
+func VHDPathForGen2(vhdPath string, destDir string) (string, error) {
 	ext := strings.ToLower(filepath.Ext(vhdPath))
 	if ext != ".vhd" {
 		return vhdPath, nil
 	}
-	vhdxPath := vhdPath[:len(vhdPath)-len(ext)] + ".vhdx"
+	base := filepath.Base(vhdPath)
+	vhdxPath := filepath.Join(destDir, base[:len(base)-len(ext)]+".vhdx")
 	script := fmt.Sprintf(`Convert-VHD -Path %q -DestinationPath %q`, vhdPath, vhdxPath)
 	out, err := runPowerShell(script)
 	if err != nil {
