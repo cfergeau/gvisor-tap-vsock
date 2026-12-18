@@ -58,7 +58,11 @@ func CreateCloudInit(publicKey, ignitionUser, ignitionPasswordHash string, netPo
 		return "", err
 	}
 
-	resources := GetEmbeddedResources(binaryPath)
+	resources, err := GetEmbeddedResources(binaryPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to get embedded resources: %w", err)
+	}
+
 	for _, res := range resources {
 		if err := writer.AddFile(bytes.NewReader(res.Content), res.Name); err != nil {
 			return "", err
@@ -90,19 +94,19 @@ func CreateCloudInit(publicKey, ignitionUser, ignitionPasswordHash string, netPo
 	return isoFilePath, nil
 }
 
-func GetEmbeddedResources(binaryPath string) []EmbeddedResource {
+func GetEmbeddedResources(binaryPath string) ([]EmbeddedResource, error) {
 
 	extraFiles := []EmbeddedResource{}
 	gvforwarderBytes, err := getGvForwarderBytes(binaryPath)
 	if err != nil {
 		logrus.Errorf("Failed to get gvforwarder: %v", err)
-		return extraFiles
+		return nil, err
 	}
 	extraFiles = append(extraFiles, EmbeddedResource{
 		Name:    "gvforwarder",
 		Content: gvforwarderBytes,
 	})
-	return extraFiles
+	return extraFiles, nil
 }
 
 func GetCloudInitISOVMFile(tmpDir string) (string, error) {
