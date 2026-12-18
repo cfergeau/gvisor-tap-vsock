@@ -97,10 +97,9 @@ func CreateCloudInit(publicKey, ignitionUser, ignitionPasswordHash string, netPo
 func GetEmbeddedResources(binaryPath string) ([]EmbeddedResource, error) {
 
 	extraFiles := []EmbeddedResource{}
-	gvforwarderBytes, err := getGvForwarderBytes(binaryPath)
+	gvforwarderBytes, err := os.ReadFile(binaryPath)
 	if err != nil {
-		logrus.Errorf("Failed to get gvforwarder: %v", err)
-		return nil, err
+		return nil, fmt.Errorf("failed to read gvforwarder binary: %w", err)
 	}
 	extraFiles = append(extraFiles, EmbeddedResource{
 		Name:    "gvforwarder",
@@ -170,12 +169,4 @@ ExecStartPost=/usr/bin/nmcli c up vsock0
 WantedBy=multi-user.target`
 
 	return netUnit, nil
-}
-
-func getGvForwarderBytes(binaryPath string) ([]byte, error) {
-	gvforwarderBytes, err := os.ReadFile(binaryPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read gvforwarder binary: %w", err)
-	}
-	return gvforwarderBytes, nil
 }
