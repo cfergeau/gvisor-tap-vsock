@@ -22,19 +22,12 @@ type decompressMeta struct {
 }
 
 // DownloadVMImage downloads a VM image from url to given path
-// with download status
+// with download status.
+// The image is first downloaded to a temporary file which is only renamed to
+// localImagePath once the download is complete, so that an interrupted download
+// never leaves a truncated file at localImagePath.
 func DownloadVMImage(downloadURL string, localImagePath string) error {
 	fmt.Println("Downloading VM image: " + downloadURL)
-
-	out, err := os.Create(localImagePath)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := out.Close(); err != nil {
-			logrus.Error(err)
-		}
-	}()
 
 	// #nosec
 	resp, err := http.Get(downloadURL)
@@ -51,7 +44,23 @@ func DownloadVMImage(downloadURL string, localImagePath string) error {
 		return fmt.Errorf("error downloading VM image %s: %s", downloadURL, resp.Status)
 	}
 
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	partialPath := localImagePath + ".partial"
+	out, err := os.Create(partialPath)
+	if err != nil {
+		return err
+	}
+
+	_, err = io.Copy(out, resp.Body)
+	if closeErr := out.Close(); closeErr != nil && err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(partialPath)
+		return err
+	}
+
+	if err := os.Rename(partialPath, localImagePath); err != nil {
+		_ = os.Remove(partialPath)
 		return err
 	}
 
