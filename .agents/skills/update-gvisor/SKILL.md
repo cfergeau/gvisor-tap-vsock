@@ -31,7 +31,7 @@ Optional: `go list -m -json gvisor.dev/gvisor` confirms the resolved version in 
 
 ## Step 2 — Fetch history on the `go` branch only
 
-Use a local clone of `https://github.com/google/gvisor` **checked out at `origin/go`** (shallow clone is fine if you deepen enough to include the current commit and newer tips).
+Use a local clone of `https://github.com/google/gvisor` **checked out at `origin/go`**. Use a **blobless** clone (`--filter=blob:none`), **not** a shallow one (`--depth`): the steps below resolve the current commit from its abbreviated hash, walk the `go.mod` history and run `git merge-base`, which all need the full commit graph. A shallow clone makes them fail or silently return nothing.
 
 Suggested commands:
 
@@ -44,13 +44,15 @@ CURRENT_FULL=$(git rev-parse <current-commit-prefix-from-go.mod>)
 
 ## Step 3 — Build several candidate commits (user choice)
 
-Do **not** default to a single “latest” without context. Propose **at least 3 options**, for example:
+Do **not** default to a single “latest” without context. Propose **at least 3 distinct options**, all taken from the `go` first-parent mainline (see below), for example:
 
 | Option | Role | How to pick |
 |--------|------|-------------|
-| **A** | Conservative | Tip of `go` at start of task, or a commit a few days old with a clean CI story if known |
-| **B** | Middle | A recent merge point or weekly-ish step between current and tip |
+| **A** | Conservative | An older mainline merge closer to our current commit (smallest useful delta), e.g. a few weeks behind the tip, or one with a clean CI story if known |
+| **B** | Middle | A mainline merge roughly halfway between our current commit and the tip |
 | **C** | Aggressive | `origin/go` **HEAD** (newest) |
+
+Each option must be a **different** SHA. If there are fewer than 3 mainline merges between our current commit and the tip, present the ones that exist and say so.
 
 For each candidate, record:
 
@@ -89,7 +91,7 @@ For each candidate, record:
    done
    ```
 
-   This commit can be much older than the tip; show its date and the changelog it **misses** compared with the tip (`git log --oneline <COMPAT>..origin/go`), so the user can weigh staying on the current Go version against the fixes they would forgo.
+   This commit can be much older than the tip; show its date and the changelog it **misses** compared with the tip (`git log --oneline --no-merges <COMPAT>..origin/go`), so the user can weigh staying on the current Go version against the fixes they would forgo.
 
 ### Only pin first-parent merge commits of `go` (required)
 
@@ -121,8 +123,10 @@ For **each** candidate SHA before presenting it:
 Between **`CURRENT_FULL`** and each candidate **`CANDIDATE_FULL`**, generate a reviewable delta:
 
 ```bash
-git log --oneline --no-decorate CURRENT_FULL..CANDIDATE_FULL
+git log --oneline --no-decorate --no-merges CURRENT_FULL..CANDIDATE_FULL
 ```
+
+`--no-merges` skips the `Merge release-… (automated)` commits, which only add generated files and whose subjects say nothing about the change; without it the log is interleaved with roughly one such entry per `master` commit.
 
 Enhance the summary for maintainers:
 
@@ -133,7 +137,7 @@ Enhance the summary for maintainers:
 If the range is huge, **narrow** with path filters, e.g.:
 
 ```bash
-git log --oneline CURRENT_FULL..CANDIDATE_FULL -- pkg/tcpip pkg/buffer pkg/waiter pkg/sync pkg/atomicbitops
+git log --oneline --no-merges CURRENT_FULL..CANDIDATE_FULL -- pkg/tcpip pkg/buffer pkg/waiter pkg/sync pkg/atomicbitops
 ```
 
 Present the changelog **per candidate** (or one shared log if options are nested) so the user can choose knowingly.
