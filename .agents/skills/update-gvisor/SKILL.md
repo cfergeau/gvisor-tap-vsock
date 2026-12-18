@@ -75,20 +75,10 @@ For each candidate, record:
 
 2. **If any candidate requires a newer Go**, flag it in the candidate table and **ask the user** whether raising the minimum Go version is acceptable. Do not proceed with such a candidate without explicit approval.
 
-3. Also offer the **newest commit on `go` that does not raise our `go` directive**, as an extra candidate. Walk the first-parent history (the `Merge release-… (automated)` commits that make up the `go` branch mainline) of commits that changed `go.mod`, newest first, until one is compatible; the newest compatible pin is the first parent of the commit after it:
+3. Also offer the **newest commit on `go` that does not raise our `go` directive**, as an extra candidate. Run this from the repository root; it prints the SHA, or exits with an error if none is found:
 
    ```bash
-   OURS=$(awk '$1=="go"{print $2}' go.mod)
-   cd /tmp/gvisor-go
-   NEWER=
-   for c in $(git log --first-parent --format=%H origin/go -- go.mod); do
-     v=$(git show "$c:go.mod" | awk '$1=="go"{print $2}')
-     if [ "$(printf '%s\n%s\n' "$v" "$OURS" | sort -V | tail -n1)" = "$OURS" ]; then
-       if [ -z "$NEWER" ]; then git rev-parse origin/go; else git rev-parse "$NEWER^1"; fi
-       break
-     fi
-     NEWER=$c
-   done
+   .agents/skills/update-gvisor/scripts/newest-compatible-pin.sh /tmp/gvisor-go
    ```
 
    This commit can be much older than the tip; show its date and the changelog it **misses** compared with the tip (`git log --oneline --no-merges <COMPAT>..origin/go`), so the user can weigh staying on the current Go version against the fixes they would forgo.
@@ -99,22 +89,13 @@ The `go` branch mainline (`git log --first-parent origin/go`) consists **only** 
 
 The `master` commits reachable from `origin/go` through those merges contain **no generated files at all**. Pinning one of them fails to build (e.g. `undefined: MaskOf64`, `undefined: waiterList`, see `doc/MAINTAINERS.md`), no matter which files the commit itself touches. This includes commits that only change Bazel files, docs or tests. `git branch --contains` is therefore **not** a valid check.
 
-For **each** candidate SHA before presenting it:
+Run **each** candidate SHA through this script before presenting it. This includes any `master` commit picked for a specific change (e.g. a tcpip fix found in the changelog):
 
-1. **Check that it is on the first-parent mainline**:
+```bash
+.agents/skills/update-gvisor/scripts/pin-for-commit.sh /tmp/gvisor-go <COMMIT>
+```
 
-   ```bash
-   git rev-list --first-parent origin/go | grep -qx <CANDIDATE_FULL> && echo pinnable || echo NOT pinnable
-   ```
-
-2. **If a candidate was picked for a specific `master` commit** (e.g. a tcpip fix found in the changelog), pin the **first mainline merge that includes it** instead:
-
-   ```bash
-   X=<interesting-master-commit>
-   for c in $(git rev-list --first-parent --reverse "$X"..origin/go); do
-     git merge-base --is-ancestor "$X" "$c" && { echo "$c"; break; }
-   done
-   ```
+It prints the SHA to pin: the commit itself if it is on the first-parent mainline, otherwise the first mainline merge that includes it.
 
 **Call this out explicitly** in the candidate table when the “interesting” commit and the **pin SHA** differ (e.g. “Fix described in `abc1234`; use `def5678` (`Merge release-… (automated)`) for `go get`.”).
 
