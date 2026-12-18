@@ -163,7 +163,7 @@ Present the changelog **per candidate** (or one shared log if options are nested
 ## Anti-patterns
 
 - Using **`main`**, **`master`**, or **`release-*` tags** as the module version for this project.
-- Running **`go get gvisor.dev/gvisor@latest`** without verifying the resolved revision is on the **`go`** branch and without showing commit options plus changelog.
+- Running **`go get gvisor.dev/gvisor@latest`**. It is **always invalid**: gvisor has no semver tags, so it resolves to `master` HEAD, which lacks the generated Go files even though it is reachable from `go`. Always pass a full SHA from the `go` first-parent mainline.
 - Proposing **`go get` SHAs** that are reachable from `go` but are **not** on its first-parent mainline (i.e. `master` commits rather than `Merge release-… (automated)` commits); they lack all generated Go files.
 - Vendoring updates without **`go mod tidy`** when imports or indirect deps shift.
 - Letting a gvisor bump **silently raise the `go` directive** in `go.mod` without asking the user and without offering a candidate that keeps the current Go version.
