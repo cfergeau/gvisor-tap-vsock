@@ -4,9 +4,8 @@ description: >-
   Use when the user wants to update, bump, or refresh the gvisor.dev/gvisor
   dependency. Bump using commits from upstream’s go branch only; surface
   several candidate commits with a changelog from the repo’s current version.
-  Verify each candidate SHA includes regenerated Go artifacts (e.g. state
-  autogen); on go, those files often land in the commit after the hand-written
-  change.
+  Only pin first-parent "Merge release-… (automated)" commits of go; the
+  master commits they merge lack the generated Go files and do not build.
 ---
 
 # Update gvisor.dev/gvisor (go branch only)
@@ -92,26 +91,30 @@ For each candidate, record:
 
    This commit can be much older than the tip; show its date and the changelog it **misses** compared with the tip (`git log --oneline <COMPAT>..origin/go`), so the user can weigh staying on the current Go version against the fixes they would forgo.
 
-### Verify each candidate is a complete module snapshot (required)
+### Only pin first-parent merge commits of `go` (required)
 
-On the **`go` branch**, upstream sometimes **splits** work across commits: hand-written changes land in one commit, and **regenerated Go files** (notably `*_state_autogen.go`, `*_unsafe_state_autogen.go`, and other `*_autogen.go` outputs under `pkg/`) land in a **follow-up** commit. **Not every commit on `go` is safe to pin** with `go get @<sha>`—a SHA that updates types or serialized state without the matching autogen refresh in the **same** tree state can break consumers.
+The `go` branch mainline (`git log --first-parent origin/go`) consists **only** of `Merge release-… (automated)` commits. Each one merges a commit from `master` (its second parent) and adds the **generated Go files** (`*_state_autogen.go`, `*_abi_autogen_unsafe.go`, `*_list.go`, etc.) on top.
+
+The `master` commits reachable from `origin/go` through those merges contain **no generated files at all**. Pinning one of them fails to build (e.g. `undefined: MaskOf64`, `undefined: waiterList`, see `doc/MAINTAINERS.md`), no matter which files the commit itself touches. This includes commits that only change Bazel files, docs or tests. `git branch --contains` is therefore **not** a valid check.
 
 For **each** candidate SHA before presenting it:
 
-1. **Inspect what the commit touches**:
+1. **Check that it is on the first-parent mainline**:
 
    ```bash
-   git show --pretty=format: --name-only <CANDIDATE_FULL>
+   git rev-list --first-parent origin/go | grep -qx <CANDIDATE_FULL> && echo pinnable || echo NOT pinnable
    ```
 
-2. **If the commit changes hand-written gVisor sources** (e.g. under `pkg/tcpip/`, `pkg/buffer/`, `pkg/state/`, `pkg/refs/`) **in ways that typically require codegen**, check whether **that same commit** also updates the corresponding generated files (`*state_autogen.go`, etc.). If it does not:
+2. **If a candidate was picked for a specific `master` commit** (e.g. a tcpip fix found in the changelog), pin the **first mainline merge that includes it** instead:
 
-   - **Advance the candidate** to the **next commit on `go`** (often the immediate child) that adds the missing generated files, **or**
-   - Drop that SHA and pick another anchor (e.g. a later merge point) that **does** include a consistent autogen set.
+   ```bash
+   X=<interesting-master-commit>
+   for c in $(git rev-list --first-parent --reverse "$X"..origin/go); do
+     git merge-base --is-ancestor "$X" "$c" && { echo "$c"; break; }
+   done
+   ```
 
-3. **If the only purpose** of a candidate was “this one-line log entry,” still **pin the full revision** that leaves the tree consistent—usually the **last** commit in a short chain that includes autogen.
-
-When in doubt, compare with **`git log --oneline -5 <CANDIDATE_FULL>`** and walk forward until `git show --name-only` shows the expected `*_autogen.go` / `*_state_autogen.go` updates alongside (or immediately after) the functional change. **Call this out explicitly** in the candidate table when the “interesting” commit and the **pin SHA** differ (e.g. “Feature described in `abc1234`; use `def5678` for `go get`—adds state autogen.”).
+**Call this out explicitly** in the candidate table when the “interesting” commit and the **pin SHA** differ (e.g. “Fix described in `abc1234`; use `def5678` (`Merge release-… (automated)`) for `go get`.”).
 
 ## Step 4 — Changelog from the current version (required)
 
@@ -161,7 +164,7 @@ Present the changelog **per candidate** (or one shared log if options are nested
 
 - Using **`main`**, **`master`**, or **`release-*` tags** as the module version for this project.
 - Running **`go get gvisor.dev/gvisor@latest`** without verifying the resolved revision is on the **`go`** branch and without showing commit options plus changelog.
-- Proposing **`go get` SHAs** from `go` **without checking** that the revision includes **regenerated Go files** where the branch split hand-written edits and autogen across consecutive commits.
+- Proposing **`go get` SHAs** that are reachable from `go` but are **not** on its first-parent mainline (i.e. `master` commits rather than `Merge release-… (automated)` commits); they lack all generated Go files.
 - Vendoring updates without **`go mod tidy`** when imports or indirect deps shift.
 - Letting a gvisor bump **silently raise the `go` directive** in `go.mod` without asking the user and without offering a candidate that keeps the current Go version.
 
